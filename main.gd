@@ -10,7 +10,7 @@ const JUMP = Vector2(575, 300)
 const SWORD = Vector2(490, 315)
 const PAUSE = Vector2(610, 30)
 
-var data = {"unlocked": 0, "gold": 0, "sword": 1, "health": 1, "mia": 1}
+var data = {"unlocked": 0, "gold": 0, "sword": 1, "health": 1, "mia": 1, "hearts": 0}
 var world; var ui; var hud; var cam; var hero; var mia; var portal
 var foes = []; var crystals = []; var coins = []; var solids = []; var snd = {}
 var level = 0
@@ -20,6 +20,9 @@ var stick_id = -1
 var stick_from = Vector2.ZERO
 var stick = Vector2.ZERO
 var msg = ""
+var x = {}
+const HOOK = Vector2(575, 215)
+const CALL = Vector2(490, 230)
 
 func _ready():
 	var c = ConfigFile.new()
@@ -274,6 +277,7 @@ func build(i):
 	vy = 0.0
 	inv = 0.0
 	swing = 0.0
+	build_extra()
 	msg = "Destroy the crystals" if L.crystals > 0 else "Defeat the Shadow King"
 
 func max_hp():
@@ -290,6 +294,11 @@ func _input(e):
 				jumps += 1
 				vy = 8.0
 				snd.jump.play()
+			elif e.position.distance_to(HOOK) < 40:
+				hook()
+			elif e.position.distance_to(CALL) < 40:
+				x.order = not x.order
+				msg = "Mia: I will hold the plate" if x.order else "Mia: Coming back"
 			elif e.position.distance_to(SWORD) < 45 and swing <= 0:
 				attack()
 			elif e.position.x < 320:
@@ -309,6 +318,9 @@ func near(n, reach):
 func attack():
 	swing = 0.35
 	snd.swing.play()
+	if not x.falling and near(x.rope, 2.6):
+		x.falling = true
+		msg = "Rope cut!"
 	for f in foes.duplicate():
 		if near(f.n, 4.2 if f.boss else 2.4):
 			f.hp -= data.sword
@@ -409,6 +421,8 @@ func _process(dt):
 	for c in coins:
 		if c.position.distance_to(pos) < 6:
 			goal = Vector3(c.position.x, 0, c.position.z)
+	if x.order:
+		goal = x.plate.position
 	mia.position = mia.position.lerp(goal, 3 * dt)
 	mia.rotation.y = atan2(pos.x - mia.position.x, pos.z - mia.position.z)
 	for c in coins.duplicate():
@@ -427,6 +441,8 @@ func _process(dt):
 		win()
 	elif hp <= 0:
 		screen("Leo has fallen", "Upgrade in the village and try again.", [["Retry", intro.bind(level)], ["Village upgrades", village], ["Main menu", menu]])
+	if playing:
+		update_extra(dt)
 	hud.queue_redraw()
 
 func draw_hud():
@@ -440,6 +456,94 @@ func draw_hud():
 	var base = stick_from if stick_id >= 0 else Vector2(80, 290)
 	hud.draw_circle(base, 45, Color(1, 1, 1, 0.15))
 	hud.draw_circle(base + stick * 30, 20, Color(1, 1, 1, 0.4))
-	for b in [[JUMP, "Jump", 36], [SWORD, "Sword", 36], [PAUSE, "II", 20]]:
+	for b in [[JUMP, "Jump", 36], [SWORD, "Sword", 36], [PAUSE, "II", 20], [HOOK, "Hook", 30], [CALL, "Mia", 30]]:
 		hud.draw_circle(b[0], b[2], Color(1, 1, 1, 0.22))
 		hud.draw_string(font, b[0] + Vector2(-len(b[1]) * 4, 5), b[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 14)
+
+func build_extra():
+	var elder = human("6b5b95", "dddddd", false)
+	elder.position = Vector3(-5, 0, 13)
+	var lantern = part(world, ball(0.35), "ffd45a", Vector3(17, 0.5, -6), true)
+	var plate = part(world, cone(1.0, 1.0, 0.15), "7fd6b0", Vector3(9, 0.08, 9), true)
+	var chest = part(world, cube(1.0, 0.7, 0.7), "d9a520", Vector3(-12, 0.35, 5))
+	var cage = group(Vector3(-12, 0, 5))
+	for i in 12:
+		var a = i * TAU / 12
+		part(cage, cube(0.12, 2.4, 0.12), "9aa0a8", Vector3(cos(a) * 1.3, 1.2, sin(a) * 1.3))
+	var rope = group(Vector3(5, 0, 0))
+	part(rope, cone(0.15, 0.15, 2.0), "c8a86b", Vector3(0, 1.0, 0))
+	var crate = part(world, cube(3, 2, 3), "8a623c", Vector3(5, 7, -4))
+	var posts = []
+	for p in [Vector3(-9, 0, -5), Vector3(10, 0, -13)]:
+		part(world, cone(0.25, 0.15, 4.0), "5a5f6b", p + Vector3(0, 2, 0))
+		part(world, ball(0.4), "55ffd0", p + Vector3(0, 4.2, 0), true)
+		posts.append(p + Vector3(0, 3, 0))
+	x = {"elder": elder, "lantern": lantern, "plate": plate, "chest": chest, "cage": cage, "rope": rope, "crate": crate, "posts": posts, "order": false, "falling": false, "landed": false, "looted": false, "quest": 0, "away": true, "pull": null}
+
+func hook():
+	for p in x.posts:
+		if hero.position.distance_to(p) < 13:
+			x.pull = p
+			snd.jump.play()
+			return
+	msg = "Get closer to a hook post"
+
+func accept(kind):
+	x.quest = 1
+	if kind:
+		data.hearts += 1
+		save_game()
+	resume()
+
+func update_extra(dt):
+	if x.pull != null:
+		hero.position = hero.position.move_toward(x.pull, 18 * dt)
+		vy = 0.0
+		if hero.position.distance_to(x.pull) < 0.6:
+			x.pull = null
+			vy = 4.0
+	var p = hero.position
+	var close = p.distance_to(x.elder.position) < 2.2
+	if close and x.away:
+		x.away = false
+		if x.quest == 0:
+			screen("Elder Rowan", "I lost my lantern in the east. Will you find it, child?", [["Of course, Elder. (+heart)", accept.bind(true)], ["Only if you pay.", accept.bind(false)]])
+		elif x.quest == 2:
+			x.quest = 3
+			var reward = 40 + data.hearts * 5
+			data.gold += reward
+			save_game()
+			screen("Elder Rowan", "My lantern! Take %d coins." % reward, [["Thank you", resume]])
+		else:
+			screen("Elder Rowan", "May the Aether-Root protect you.", [["Goodbye", resume]])
+	elif not close:
+		x.away = true
+	x.lantern.visible = x.quest < 2
+	if x.quest == 1 and p.distance_to(x.lantern.position) < 1.5:
+		x.quest = 2
+		snd.coin.play()
+		msg = "Lantern found! Return to the Elder"
+	var held = mia.position.distance_to(x.plate.position) < 1.3
+	x.cage.visible = not held and not x.looted
+	var d = Vector2(p.x + 12, p.z - 5).length()
+	if x.cage.visible and d < 1.7:
+		var out = Vector2(p.x + 12, p.z - 5).normalized() * 1.7
+		hero.position.x = out.x - 12
+		hero.position.z = out.y + 5
+	elif held and not x.looted and d < 1.2:
+		x.looted = true
+		x.chest.visible = false
+		data.gold += 60
+		save_game()
+		snd.coin.play()
+		msg = "Chest: +60 coins"
+	if x.falling and not x.landed:
+		x.crate.position.y -= 12 * dt
+		if x.crate.position.y <= 1:
+			x.crate.position.y = 1.0
+			x.landed = true
+			snd.boom.play()
+			for f in foes.duplicate():
+				if not f.boss and f.n.position.distance_to(Vector3(5, 0, -4)) < 4:
+					f.n.queue_free()
+					foes.erase(f)
