@@ -10,7 +10,7 @@ const JUMP = Vector2(575, 300)
 const SWORD = Vector2(490, 315)
 const PAUSE = Vector2(610, 30)
 
-var data = {"unlocked": 0, "gold": 0, "sword": 1, "health": 1, "mia": 1, "hearts": 0}
+var data = {"unlocked": 0, "gold": 0, "sword": 1, "health": 1, "mia": 1, "hearts": 0, "herbs": 0, "shield": 1}
 var world; var ui; var hud; var cam; var hero; var mia; var portal
 var foes = []; var crystals = []; var coins = []; var solids = []; var snd = {}
 var level = 0
@@ -21,6 +21,9 @@ var stick_from = Vector2.ZERO
 var stick = Vector2.ZERO
 var msg = ""
 var x = {}
+var block = 0.0
+var block_wait = 0.0
+const BLOCK = Vector2(400, 315)
 const HOOK = Vector2(575, 215)
 const CALL = Vector2(490, 230)
 
@@ -115,8 +118,9 @@ func village():
 	var list = []
 	for k in [["sword", "Blacksmith: sword"], ["health", "Walls: max health"], ["mia", "Apothecary: Mia healing"]]:
 		list.append(["%s  Lv %d  (%d coins)" % [k[1], data[k[0]], data[k[0]] * 50], buy.bind(k[0])])
+	list.append(["Shield Lv %d  (%d herbs)" % [data.shield, data.shield * 5], craft])
 	list.append(["Back", menu])
-	screen("Oakhaven Village", "Coins: %d" % data.gold, list)
+	screen("Oakhaven Village", "Coins: %d   Herbs: %d" % [data.gold, data.herbs], list)
 
 func buy(k):
 	var cost = data[k] * 50
@@ -294,6 +298,11 @@ func _input(e):
 				jumps += 1
 				vy = 8.0
 				snd.jump.play()
+			elif e.position.distance_to(BLOCK) < 40:
+				if block_wait <= 0:
+					block = 0.6 + data.shield * 0.2
+					block_wait = 2.0
+					snd.swing.play()
 			elif e.position.distance_to(HOOK) < 40:
 				hook()
 			elif e.position.distance_to(CALL) < 40:
@@ -360,7 +369,7 @@ func win():
 		screen("VICTORY", "The Aether-Root is healed. Oakhaven is safe.", [["Main menu", menu]])
 
 func damage(n):
-	if inv > 0:
+	if inv > 0 or block > 0:
 		return
 	hp -= n
 	inv = 1.0
@@ -443,6 +452,7 @@ func _process(dt):
 		screen("Leo has fallen", "Upgrade in the village and try again.", [["Retry", intro.bind(level)], ["Village upgrades", village], ["Main menu", menu]])
 	if playing:
 		update_extra(dt)
+		update_more(dt)
 	hud.queue_redraw()
 
 func draw_hud():
@@ -452,11 +462,19 @@ func draw_hud():
 	hud.draw_rect(Rect2(12, 12, 150, 14), Color(0, 0, 0, 0.6))
 	hud.draw_rect(Rect2(12, 12, 150 * clampf(hp / max_hp(), 0, 1), 14), Color("e05a5a"))
 	hud.draw_string(font, Vector2(12, 45), "Coins %d" % data.gold, HORIZONTAL_ALIGNMENT_LEFT, -1, 14)
+	hud.draw_rect(Rect2(554, 56, 77, 77), Color(0, 0, 0, 0.8))
+	for cell in x.seen:
+		hud.draw_rect(Rect2(554 + cell.x * 7, 56 + cell.y * 7, 7, 7), Color("3f6b52"))
+	for c in crystals:
+		if x.seen.has(cell_of(c.n.position)):
+			hud.draw_circle(map_point(c.n.position), 3, Color("d070ff"))
+	hud.draw_circle(map_point(hero.position), 3, Color.WHITE)
+	hud.draw_string(font, Vector2(12, 64), "Herbs %d" % data.herbs, HORIZONTAL_ALIGNMENT_LEFT, -1, 14)
 	hud.draw_string(font, Vector2(200, 24), msg, HORIZONTAL_ALIGNMENT_LEFT, -1, 15)
 	var base = stick_from if stick_id >= 0 else Vector2(80, 290)
 	hud.draw_circle(base, 45, Color(1, 1, 1, 0.15))
 	hud.draw_circle(base + stick * 30, 20, Color(1, 1, 1, 0.4))
-	for b in [[JUMP, "Jump", 36], [SWORD, "Sword", 36], [PAUSE, "II", 20], [HOOK, "Hook", 30], [CALL, "Mia", 30]]:
+	for b in [[JUMP, "Jump", 36], [SWORD, "Sword", 36], [PAUSE, "II", 20], [HOOK, "Hook", 30], [CALL, "Mia", 30], [BLOCK, "Shield", 34]]:
 		hud.draw_circle(b[0], b[2], Color(1, 1, 1, 0.22))
 		hud.draw_string(font, b[0] + Vector2(-len(b[1]) * 4, 5), b[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 14)
 
@@ -478,7 +496,16 @@ func build_extra():
 		part(world, cone(0.25, 0.15, 4.0), "5a5f6b", p + Vector3(0, 2, 0))
 		part(world, ball(0.4), "55ffd0", p + Vector3(0, 4.2, 0), true)
 		posts.append(p + Vector3(0, 3, 0))
-	x = {"elder": elder, "lantern": lantern, "plate": plate, "chest": chest, "cage": cage, "rope": rope, "crate": crate, "posts": posts, "order": false, "falling": false, "landed": false, "looted": false, "quest": 0, "away": true, "pull": null}
+	var herbs = []
+	for i in 8:
+		herbs.append(part(world, ball(0.22), "7dff6a", Vector3(randf_range(-18, 18), 0.3, randf_range(-18, 12)), true))
+	var bubble = part(world, ball(1.2), "66ccff", Vector3.ZERO, true)
+	bubble.mesh.material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	bubble.mesh.material.albedo_color.a = 0.25
+	bubble.mesh.material.emission_energy_multiplier = 0.3
+	block = 0.0
+	block_wait = 0.0
+	x = {"herbs": herbs, "bubble": bubble, "shots": [], "wait": 3.0, "seen": {}, "elder": elder, "lantern": lantern, "plate": plate, "chest": chest, "cage": cage, "rope": rope, "crate": crate, "posts": posts, "order": false, "falling": false, "landed": false, "looted": false, "quest": 0, "away": true, "pull": null}
 
 func hook():
 	for p in x.posts:
@@ -547,3 +574,69 @@ func update_extra(dt):
 				if not f.boss and f.n.position.distance_to(Vector3(5, 0, -4)) < 4:
 					f.n.queue_free()
 					foes.erase(f)
+
+func craft():
+	var cost = data.shield * 5
+	if data.herbs >= cost and data.shield < 5:
+		data.herbs -= cost
+		data.shield += 1
+		snd.coin.play()
+		save_game()
+	village()
+
+func cell_of(p):
+	return Vector2i(clampi(int((p.x + 22) / 4), 0, 10), clampi(int((p.z + 22) / 4), 0, 10))
+
+func map_point(p):
+	return Vector2(554 + (p.x + 22) * 1.75, 56 + (p.z + 22) * 1.75)
+
+func update_more(dt):
+	block -= dt
+	block_wait -= dt
+	var p = hero.position
+	x.bubble.visible = block > 0
+	x.bubble.position = p + Vector3(0, 1, 0)
+	var here = cell_of(p)
+	for i in range(-2, 3):
+		for j in range(-2, 3):
+			var cell = here + Vector2i(i, j)
+			if cell.x >= 0 and cell.x <= 10 and cell.y >= 0 and cell.y <= 10:
+				x.seen[cell] = true
+	for h in x.herbs.duplicate():
+		var flat = Vector3(h.position.x, 0, h.position.z)
+		if flat.distance_to(p) < 1.2 or flat.distance_to(mia.position) < 2.0:
+			x.herbs.erase(h)
+			h.queue_free()
+			data.herbs += 1
+			snd.coin.play()
+			save_game()
+	x.wait -= dt
+	if x.wait <= 0:
+		x.wait = 3.0
+		for f in foes:
+			var d = p - f.n.position
+			d.y = 0
+			if d.length() > 4 and d.length() < 13:
+				var orb = part(world, ball(0.3), "ff4fd0", f.n.position + Vector3(0, 1, 0), true)
+				x.shots.append({"n": orb, "v": d.normalized() * 7, "life": 3.0, "back": false})
+				break
+	for q in x.shots.duplicate():
+		q.n.position += q.v * dt
+		q.life -= dt
+		var dist = q.n.position.distance_to(p + Vector3(0, 1, 0))
+		if not q.back and block > 0 and dist < 1.6:
+			q.v = -q.v
+			q.back = true
+			snd.coin.play()
+		elif not q.back and dist < 0.8:
+			damage(10)
+			q.life = 0
+		if q.back:
+			for f in foes.duplicate():
+				if not f.boss and q.n.position.distance_to(f.n.position + Vector3(0, 1, 0)) < 1.2:
+					f.n.queue_free()
+					foes.erase(f)
+					q.life = 0
+		if q.life <= 0:
+			q.n.queue_free()
+			x.shots.erase(q)
