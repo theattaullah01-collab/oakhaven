@@ -267,8 +267,24 @@ func build(i):
 	if i == 3:
 		beast(Vector3(0, 0, -12), true)
 	hero = human("3f6fa5", "3a2a20", true)
+	if ResourceLoader.exists("res://leo.glb"):
+		for part_node in hero.find_children("*", "MeshInstance3D", true, false):
+			if part_node.get_parent().name != "sword":
+				part_node.visible = false
+		var model = load("res://leo.glb").instantiate()
+		model.name = "model"
+		model.scale = Vector3.ONE * 2.0
+		hero.add_child(model)
 	hero.position = Vector3(0, 0, 16)
 	hero.rotation.y = PI
+	if ResourceLoader.exists("res://leo.glb"):
+		for part_node in hero.get_children():
+			if part_node.name != "sword":
+				part_node.visible = false
+		var model = load("res://leo.glb").instantiate()
+		model.name = "model"
+		model.scale = Vector3.ONE * 2.0
+		hero.add_child(model)
 	mia = human("b5566b", "e0a23a", false)
 	mia.position = Vector3(1.5, 0, 17)
 	mia.scale = Vector3.ONE * 0.9
@@ -402,7 +418,22 @@ func _process(dt):
 	var walk = sin(t * 12) * 0.6 if move.length() > 0.1 else 0.0
 	hero.get_node("leg0").rotation.x = walk
 	hero.get_node("leg2").rotation.x = -walk
+	if hero.has_node("model"):
+		var model = hero.get_node("model")
+		var moving = move.length() > 0.1
+		model.position.y = absf(sin(t * 12)) * 0.1 if moving else 0.0
+		model.rotation.x = 0.12 if moving else 0.0
+		model.rotation.z = sin(t * 12) * 0.05 if moving else 0.0
+		model.rotation.y = sin(swing * 18) * 0.5 if swing > 0 else 0.0
 	hero.get_node("sword").rotation.y = (swing - 0.17) * 9 if swing > 0 else 0.0
+	if hero.has_node("model"):
+		var model = hero.get_node("model")
+		var moving = move.length() > 0.1
+		model.position.y = absf(sin(t * 11)) * 0.12 if moving else 0.0
+		model.rotation.z = sin(t * 11) * 0.06 if moving else 0.0
+		model.rotation.x = 0.12 if moving else 0.0
+		model.rotation.y = sin(swing * 18) * 0.5 if swing > 0 else 0.0
+		hero.get_node("sword").visible = swing > 0
 	cam.position = cam.position.lerp(Vector3(pos.x, 7, pos.z + 9), 5 * dt)
 	for f in foes:
 		var d = pos - f.n.position
